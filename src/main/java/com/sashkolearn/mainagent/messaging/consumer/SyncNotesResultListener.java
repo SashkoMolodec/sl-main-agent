@@ -23,14 +23,12 @@ public class SyncNotesResultListener {
         log.info("Received sync result for chat: {}", result.chatId());
 
         if (!result.success()) {
-            // Error during synchronization
             String errorMessage = "❌ Sync failed: " + result.errorMessage();
             telegramBot.sendMessage(result.chatId(), errorMessage);
             return;
         }
 
         try {
-            // Retrieve full result from Redis
             FullSyncResult fullResult = redisService.getObject(
                 result.redisKey(),
                 new TypeReference<FullSyncResult>() {}
@@ -41,7 +39,6 @@ public class SyncNotesResultListener {
                 return;
             }
 
-            // Format and send result
             String message = formatSyncResult(fullResult);
             telegramBot.sendMessage(result.chatId(), message);
 

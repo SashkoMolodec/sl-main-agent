@@ -147,7 +147,6 @@ public class UserInteractionOrchestrator {
     private String handleSyncCommand(Long chatId) {
         log.info("Starting /sync command for chat {}", chatId);
 
-        // Send task to Kafka
         SyncNotesTaskDto task = new SyncNotesTaskDto(chatId);
         syncNotesTaskProducer.send(task);
 
