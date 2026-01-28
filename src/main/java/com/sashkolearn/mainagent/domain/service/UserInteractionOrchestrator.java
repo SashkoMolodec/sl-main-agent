@@ -2,9 +2,11 @@ package com.sashkolearn.mainagent.domain.service;
 
 import com.sashkolearn.mainagent.messaging.producer.AnalyzeNoteTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.AskQuestionTaskProducer;
+import com.sashkolearn.mainagent.messaging.producer.FindNotesTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.SyncNotesTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.dto.AnalyzeNoteTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.AskQuestionTaskDto;
+import com.sashkolearn.mainagent.messaging.producer.dto.FindNotesTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.SyncNotesTaskDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +22,7 @@ public class UserInteractionOrchestrator {
     private final SyncNotesTaskProducer syncNotesTaskProducer;
     private final AskQuestionTaskProducer askQuestionTaskProducer;
     private final AnalyzeNoteTaskProducer analyzeNoteTaskProducer;
+    private final FindNotesTaskProducer findNotesTaskProducer;
 
     public String handleUserRequest(Long chatId, String rawInput) {
         log.info("Handling user request from chat {}: {}", chatId, rawInput);
@@ -39,6 +42,10 @@ public class UserInteractionOrchestrator {
 
         if (rawInput.startsWith("/analyze")) {
             return handleAnalyzeCommand(chatId);
+        }
+
+        if (rawInput.startsWith("/find")) {
+            return handleFindCommand(chatId, rawInput);
         }
 
         return "Unknown command";
@@ -92,5 +99,22 @@ public class UserInteractionOrchestrator {
         analyzeNoteTaskProducer.send(task);
 
         return "🔍 аналізую...";
+    }
+
+    private String handleFindCommand(Long chatId, String rawInput) {
+        String query = rawInput.length() > "/find".length()
+                ? rawInput.substring("/find".length()).trim()
+                : "";
+
+        if (query.isEmpty()) {
+            return "Usage: /find <query>";
+        }
+
+        log.info("Starting /find command for chat {} with query: {}", chatId, query);
+
+        FindNotesTaskDto task = new FindNotesTaskDto(chatId, query);
+        findNotesTaskProducer.send(task);
+
+        return "🔎 шукаю...";
     }
 }

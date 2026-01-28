@@ -23,6 +23,7 @@ public class TelegramCommandsConfig {
         try {
             List<BotCommand> commands = List.of(
                     new BotCommand("sync", "синхронізувати нотатки"),
+                    new BotCommand("find", "пошук по нотатках"),
                     new BotCommand("ask", "запитати шось"),
                     new BotCommand("analyze", "проаналізувати відкриту нотатку (в obsidian)"),
                     new BotCommand("quiz", "пройти квіз"),
