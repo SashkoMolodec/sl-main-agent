@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -71,8 +72,12 @@ public class RedisService {
         }
     }
 
-    public boolean exists(String key) {
-        Boolean exists = redisTemplate.hasKey(key);
-        return exists != null && exists;
+    public boolean setIfAbsent(String key, long updateIdTtlSeconds) {
+        Boolean isNew = redisTemplate.opsForValue().setIfAbsent(
+                key,
+                "1",
+                Duration.ofSeconds(updateIdTtlSeconds)
+        );
+        return Boolean.TRUE.equals(isNew);
     }
 }

@@ -1,6 +1,7 @@
 package com.sashkolearn.mainagent.api.telegram;
 
 import com.sashkolearn.mainagent.domain.service.UserInteractionOrchestrator;
+import com.sashkolearn.mainagent.infrastructure.redis.RedisService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -22,18 +23,24 @@ import java.io.File;
 @Slf4j
 public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
 
+    private static final String UPDATE_ID_PREFIX = "tg:update:";
+    private static final long UPDATE_ID_TTL_SECONDS = 300; // 5 minutes
+
     private final String botToken;
     private final TelegramClient telegramClient;
     private final UserInteractionOrchestrator orchestrator;
+    private final RedisService redisService;
 
     public TelegramChatBot(
             @Value("${telegram.bot.token}") String botToken,
             TelegramClient telegramClient,
-            UserInteractionOrchestrator orchestrator
+            UserInteractionOrchestrator orchestrator,
+            RedisService redisService
     ) {
         this.botToken = botToken;
         this.telegramClient = telegramClient;
         this.orchestrator = orchestrator;
+        this.redisService = redisService;
     }
 
     @Override
@@ -48,6 +55,11 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
 
     @Override
     public void consume(Update update) {
+        if (isDuplicateUpdate(update.getUpdateId())) {
+            log.debug("Skipping duplicate update: {}", update.getUpdateId());
+            return;
+        }
+
         try {
             if (update.hasMessage()) {
                 long chatId = update.getMessage().getChatId();
@@ -152,5 +164,10 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
         } catch (TelegramApiException e) {
             log.error("Failed to send photo to chat {}: {}", chatId, filePath, e);
         }
+    }
+
+    private boolean isDuplicateUpdate(Integer updateId) {
+        String key = UPDATE_ID_PREFIX + updateId;
+        return !redisService.setIfAbsent(key, UPDATE_ID_TTL_SECONDS);
     }
 }
