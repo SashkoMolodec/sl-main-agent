@@ -9,10 +9,14 @@ import org.telegram.telegrambots.longpolling.starter.SpringLongPollingBot;
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.objects.Document;
+import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+
+import java.io.File;
 
 @Component
 @Slf4j
@@ -23,9 +27,9 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
     private final UserInteractionOrchestrator orchestrator;
 
     public TelegramChatBot(
-        @Value("${telegram.bot.token}") String botToken,
-        TelegramClient telegramClient,
-        UserInteractionOrchestrator orchestrator
+            @Value("${telegram.bot.token}") String botToken,
+            TelegramClient telegramClient,
+            UserInteractionOrchestrator orchestrator
     ) {
         this.botToken = botToken;
         this.telegramClient = telegramClient;
@@ -48,13 +52,11 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
             if (update.hasMessage()) {
                 long chatId = update.getMessage().getChatId();
 
-                // Handle file upload
                 if (update.getMessage().hasDocument()) {
                     handleDocumentUpload(chatId, update.getMessage().getDocument());
                     return;
                 }
 
-                // Handle text messages
                 if (update.getMessage().hasText()) {
                     String text = update.getMessage().getText();
                     log.info("📩 Text from [{}]: {}", chatId, text);
@@ -104,10 +106,10 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
     public void sendMessage(long chatId, String text) {
         try {
             SendMessage message = SendMessage.builder()
-                .chatId(chatId)
-                .text(text)
-                .parseMode(ParseMode.MARKDOWN)
-                .build();
+                    .chatId(chatId)
+                    .text(text)
+                    .parseMode(ParseMode.MARKDOWN)
+                    .build();
 
             telegramClient.execute(message);
             log.info("✅ Sent message to chat {}", chatId);
@@ -117,15 +119,38 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
             // Fallback: try sending without markdown
             try {
                 SendMessage fallback = SendMessage.builder()
-                    .chatId(chatId)
-                    .text(text)
-                    .build();
+                        .chatId(chatId)
+                        .text(text)
+                        .build();
 
                 telegramClient.execute(fallback);
                 log.info("✅ Sent fallback message to chat {}", chatId);
             } catch (TelegramApiException ex) {
                 log.error("Failed to send fallback message to chat {}", chatId, ex);
             }
+        }
+    }
+
+    public void sendPhoto(long chatId, String filePath, String caption) {
+        try {
+            File photoFile = new File(filePath);
+            if (!photoFile.exists()) {
+                log.warn("Photo file not found: {}", filePath);
+                return;
+            }
+
+            SendPhoto.SendPhotoBuilder builder = SendPhoto.builder()
+                    .chatId(chatId)
+                    .photo(new InputFile(photoFile));
+
+            if (caption != null && !caption.isEmpty()) {
+                builder.caption(caption);
+            }
+
+            telegramClient.execute(builder.build());
+            log.info("✅ Sent photo to chat {}: {}", chatId, filePath);
+        } catch (TelegramApiException e) {
+            log.error("Failed to send photo to chat {}: {}", chatId, filePath, e);
         }
     }
 }
