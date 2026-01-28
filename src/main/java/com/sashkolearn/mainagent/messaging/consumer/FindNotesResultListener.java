@@ -36,7 +36,7 @@ public class FindNotesResultListener {
 
     private String formatResult(FindNotesResultDto result) {
         StringBuilder sb = new StringBuilder();
-        sb.append("*шос найшов*\n");
+        sb.append("*😎 шос найшов*\n");
 
         if (result.noteNames() == null || result.noteNames().isEmpty()) {
             sb.append("Нічого не знайдено. Спробуй /sync спочатку.");

@@ -1,9 +1,11 @@
 package com.sashkolearn.mainagent.domain.service;
 
+import com.sashkolearn.mainagent.messaging.producer.AnalyzeAiTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.AnalyzeNoteTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.AskQuestionTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.FindNotesTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.SyncNotesTaskProducer;
+import com.sashkolearn.mainagent.messaging.producer.dto.AnalyzeAiTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.AnalyzeNoteTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.AskQuestionTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.FindNotesTaskDto;
@@ -22,6 +24,7 @@ public class UserInteractionOrchestrator {
     private final SyncNotesTaskProducer syncNotesTaskProducer;
     private final AskQuestionTaskProducer askQuestionTaskProducer;
     private final AnalyzeNoteTaskProducer analyzeNoteTaskProducer;
+    private final AnalyzeAiTaskProducer analyzeAiTaskProducer;
     private final FindNotesTaskProducer findNotesTaskProducer;
 
     public String handleUserRequest(Long chatId, String rawInput) {
@@ -38,6 +41,10 @@ public class UserInteractionOrchestrator {
 
         if (rawInput.startsWith("/ask")) {
             return handleAskCommand(chatId, rawInput);
+        }
+
+        if (rawInput.startsWith("/ai-analyze")) {
+            return handleAnalyzeAiCommand(chatId);
         }
 
         if (rawInput.startsWith("/analyze")) {
@@ -99,6 +106,15 @@ public class UserInteractionOrchestrator {
         analyzeNoteTaskProducer.send(task);
 
         return "🔍 аналізую...";
+    }
+
+    private String handleAnalyzeAiCommand(Long chatId) {
+        log.info("Starting /ai-analyze command for chat {}", chatId);
+
+        AnalyzeAiTaskDto task = new AnalyzeAiTaskDto(chatId);
+        analyzeAiTaskProducer.send(task);
+
+        return "🧠 глибоко аналізую...";
     }
 
     private String handleFindCommand(Long chatId, String rawInput) {

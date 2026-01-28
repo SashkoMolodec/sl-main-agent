@@ -115,7 +115,17 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
         sendMessage(chatId, response);
     }
 
+    private static final int TELEGRAM_MESSAGE_LIMIT = 4096;
+
     public void sendMessage(long chatId, String text) {
+        if (text.length() > TELEGRAM_MESSAGE_LIMIT) {
+            sendLongMessage(chatId, text);
+            return;
+        }
+        sendSingleMessage(chatId, text);
+    }
+
+    private void sendSingleMessage(long chatId, String text) {
         try {
             SendMessage message = SendMessage.builder()
                     .chatId(chatId)
@@ -141,6 +151,42 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
                 log.error("Failed to send fallback message to chat {}", chatId, ex);
             }
         }
+    }
+
+    private void sendLongMessage(long chatId, String text) {
+        int chunkSize = TELEGRAM_MESSAGE_LIMIT - 50; // leave some margin
+        int start = 0;
+        int partNumber = 1;
+
+        while (start < text.length()) {
+            int end = Math.min(start + chunkSize, text.length());
+
+            // Try to split at a newline to avoid breaking mid-sentence
+            if (end < text.length()) {
+                int lastNewline = text.lastIndexOf('\n', end);
+                if (lastNewline > start + chunkSize / 2) {
+                    end = lastNewline + 1;
+                }
+            }
+
+            String chunk = text.substring(start, end);
+            sendSingleMessage(chatId, chunk);
+
+            start = end;
+            partNumber++;
+
+            // Small delay between messages to avoid rate limiting
+            if (start < text.length()) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+
+        log.info("✅ Sent long message in {} parts to chat {}", partNumber - 1, chatId);
     }
 
     public void sendPhoto(long chatId, String filePath, String caption) {
