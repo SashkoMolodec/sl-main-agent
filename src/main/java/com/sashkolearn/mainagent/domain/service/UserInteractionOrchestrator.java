@@ -4,15 +4,23 @@ import com.sashkolearn.mainagent.messaging.producer.AnalyzeAiTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.AnalyzeNoteTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.AskQuestionTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.FindNotesTaskProducer;
+import com.sashkolearn.mainagent.messaging.producer.GenerateQuizTaskProducer;
+import com.sashkolearn.mainagent.messaging.producer.GetQuizTaskProducer;
+import com.sashkolearn.mainagent.messaging.producer.SearchQuizzesTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.SyncNotesTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.dto.AnalyzeAiTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.AnalyzeNoteTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.AskQuestionTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.FindNotesTaskDto;
+import com.sashkolearn.mainagent.messaging.producer.dto.GenerateQuizTaskDto;
+import com.sashkolearn.mainagent.messaging.producer.dto.GetQuizTaskDto;
+import com.sashkolearn.mainagent.messaging.producer.dto.SearchQuizzesTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.SyncNotesTaskDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -26,6 +34,10 @@ public class UserInteractionOrchestrator {
     private final AnalyzeNoteTaskProducer analyzeNoteTaskProducer;
     private final AnalyzeAiTaskProducer analyzeAiTaskProducer;
     private final FindNotesTaskProducer findNotesTaskProducer;
+    private final SearchQuizzesTaskProducer searchQuizzesTaskProducer;
+    private final GenerateQuizTaskProducer generateQuizTaskProducer;
+    private final GetQuizTaskProducer getQuizTaskProducer;
+    private final QuizFlowService quizFlowService;
 
     public String handleUserRequest(Long chatId, String rawInput) {
         log.info("Handling user request from chat {}: {}", chatId, rawInput);
@@ -43,7 +55,7 @@ public class UserInteractionOrchestrator {
             return handleAskCommand(chatId, rawInput);
         }
 
-        if (rawInput.startsWith("/ai-analyze")) {
+        if (rawInput.startsWith("/ai_analyze")) {
             return handleAnalyzeAiCommand(chatId);
         }
 
@@ -60,7 +72,58 @@ public class UserInteractionOrchestrator {
 
     public String handleCallback(Long chatId, String data) {
         log.info("Handling callback from chat {}: {}", chatId, data);
+
+        if (data.startsWith("quiz:")) {
+            return handleQuizCallback(chatId, data);
+        }
+
         return "Unknown action";
+    }
+
+    public void handlePollAnswer(Long userId, String pollId, java.util.List<Integer> selectedOptions) {
+        log.info("Handling poll answer from user {}: pollId={}, options={}", userId, pollId, selectedOptions);
+        quizFlowService.handlePollAnswer(userId, pollId, selectedOptions);
+    }
+
+    private String handleQuizCallback(Long chatId, String data) {
+        String[] parts = data.split(":");
+
+        if (parts.length < 2) {
+            return "❌ Невірний формат callback";
+        }
+
+        String action = parts[1];
+
+        return switch (action) {
+            case "select" -> {
+                // quiz:select:<quizId>
+                if (parts.length < 3) {
+                    yield "❌ Невірний формат callback";
+                }
+                UUID quizId = UUID.fromString(parts[2]);
+                log.info("User selected quiz {} in chat {}", quizId, chatId);
+
+                GetQuizTaskDto task = new GetQuizTaskDto(chatId, quizId);
+                getQuizTaskProducer.send(task);
+
+                yield "📖 завантажую квіз...";
+            }
+            case "new" -> {
+                // quiz:new - get topic and keyNoteName from session
+                String topic = sessionService.getPendingQuizTopic(chatId);
+                if (topic == null) {
+                    yield "❌ Тема не знайдена. Спробуй /quiz <topic> заново.";
+                }
+                String keyNoteName = sessionService.getPendingQuizKeyNote(chatId);
+                log.info("User wants new quiz on topic '{}' with keyNote '{}' in chat {}", topic, keyNoteName, chatId);
+
+                GenerateQuizTaskDto task = new GenerateQuizTaskDto(chatId, topic, keyNoteName);
+                generateQuizTaskProducer.send(task);
+
+                yield "🎯 генерую квіз...";
+            }
+            default -> "❌ Невідома дія";
+        };
     }
 
     public String handleFileUpload(Long chatId, String fileId, String fileName) {
@@ -69,8 +132,41 @@ public class UserInteractionOrchestrator {
     }
 
     private String handleQuizCommand(Long chatId, String command) {
-        // TODO: Implement quiz flow
-        return "🎯 піжди";
+        String args = command.length() > "/quiz".length()
+                ? command.substring("/quiz".length()).trim()
+                : "";
+
+        if (args.isEmpty()) {
+            return "Usage: /quiz <topic> [-key <noteName>]";
+        }
+
+        // Parse -key flag
+        String topic;
+        String keyNoteName = null;
+
+        int keyIndex = args.indexOf(" -key ");
+        if (keyIndex != -1) {
+            topic = args.substring(0, keyIndex).trim();
+            keyNoteName = args.substring(keyIndex + 6).trim();
+        } else {
+            topic = args;
+        }
+
+        if (topic.isEmpty()) {
+            return "Usage: /quiz <topic> [-key <noteName>]";
+        }
+
+        log.info("Starting /quiz command for chat {} with topic: '{}', keyNote: '{}'", chatId, topic, keyNoteName);
+
+        // Save topic and keyNoteName for later use
+        sessionService.savePendingQuizTopic(chatId, topic);
+        sessionService.savePendingQuizKeyNote(chatId, keyNoteName);
+
+        // Search for existing quizzes
+        SearchQuizzesTaskDto task = new SearchQuizzesTaskDto(chatId, topic, keyNoteName);
+        searchQuizzesTaskProducer.send(task);
+
+        return "🔎 шукаю квізи...";
     }
 
     private String handleSyncCommand(Long chatId) {

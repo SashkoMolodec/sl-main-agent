@@ -26,7 +26,7 @@ public class TelegramCommandsConfig {
                     new BotCommand("find", "пошук по нотатках"),
                     new BotCommand("ask", "запитати шось"),
                     new BotCommand("analyze", "проаналізувати швидко відкриту нотатку"),
-                    new BotCommand("ai-analyze", "проаналізувати з AI відкриту нотатку"),
+                    new BotCommand("ai_analyze", "проаналізувати з AI відкриту нотатку"),
                     new BotCommand("quiz", "пройти квіз"),
                     new BotCommand("read", "прочитати матеріал")
             );

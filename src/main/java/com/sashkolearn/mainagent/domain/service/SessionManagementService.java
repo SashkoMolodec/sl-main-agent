@@ -29,25 +29,78 @@ public class SessionManagementService {
         return redisService.get(key);
     }
 
-    public void saveQuizSession(Long chatId, Long chapterId, int currentQuestionIndex) {
+    public void saveQuizSession(Long chatId, String quizId, int totalQuestions, int currentQuestion, int score) {
         String key = QUIZ_SESSION_PREFIX + chatId;
         Map<String, String> session = Map.of(
-            "chapterId", chapterId.toString(),
-            "currentQuestion", String.valueOf(currentQuestionIndex)
+            "quizId", quizId,
+            "totalQuestions", String.valueOf(totalQuestions),
+            "currentQuestion", String.valueOf(currentQuestion),
+            "score", String.valueOf(score)
         );
-        redisService.setHash(key, session, 1800); // 30 minutes
-        log.info("Saved quiz session for chat {}: chapter {}, question {}",
-                 chatId, chapterId, currentQuestionIndex);
+        redisService.setHash(key, session, SESSION_TTL);
+        log.info("Saved quiz session for chat {}: quiz {}, question {}/{}, score {}",
+                 chatId, quizId, currentQuestion, totalQuestions, score);
     }
 
-    public Map<Object, Object> getQuizSession(Long chatId) {
+    public QuizSession getQuizSession(Long chatId) {
         String key = QUIZ_SESSION_PREFIX + chatId;
-        return redisService.getHash(key);
+        Map<Object, Object> hash = redisService.getHash(key);
+        if (hash == null || hash.isEmpty()) {
+            return null;
+        }
+        return new QuizSession(
+            (String) hash.get("quizId"),
+            Integer.parseInt((String) hash.get("totalQuestions")),
+            Integer.parseInt((String) hash.get("currentQuestion")),
+            Integer.parseInt((String) hash.get("score"))
+        );
     }
 
     public void clearQuizSession(Long chatId) {
         String key = QUIZ_SESSION_PREFIX + chatId;
         redisService.delete(key);
         log.info("Cleared quiz session for chat {}", chatId);
+    }
+
+    public record QuizSession(
+        String quizId,
+        int totalQuestions,
+        int currentQuestion,
+        int score
+    ) {}
+
+    // Pending quiz topic (when user runs /quiz topic and we're searching)
+    private static final String PENDING_QUIZ_TOPIC_PREFIX = "pending_quiz_topic:";
+
+    public void savePendingQuizTopic(Long chatId, String topic) {
+        String key = PENDING_QUIZ_TOPIC_PREFIX + chatId;
+        redisService.set(key, topic, 300); // 5 minutes
+    }
+
+    public String getPendingQuizTopic(Long chatId) {
+        String key = PENDING_QUIZ_TOPIC_PREFIX + chatId;
+        return redisService.get(key);
+    }
+
+    public void clearPendingQuizTopic(Long chatId) {
+        String key = PENDING_QUIZ_TOPIC_PREFIX + chatId;
+        redisService.delete(key);
+    }
+
+    // Pending quiz key note (optional -key flag)
+    private static final String PENDING_QUIZ_KEYNOTE_PREFIX = "pending_quiz_keynote:";
+
+    public void savePendingQuizKeyNote(Long chatId, String keyNoteName) {
+        String key = PENDING_QUIZ_KEYNOTE_PREFIX + chatId;
+        if (keyNoteName != null && !keyNoteName.isBlank()) {
+            redisService.set(key, keyNoteName, 300); // 5 minutes
+        } else {
+            redisService.delete(key);
+        }
+    }
+
+    public String getPendingQuizKeyNote(Long chatId) {
+        String key = PENDING_QUIZ_KEYNOTE_PREFIX + chatId;
+        return redisService.get(key);
     }
 }

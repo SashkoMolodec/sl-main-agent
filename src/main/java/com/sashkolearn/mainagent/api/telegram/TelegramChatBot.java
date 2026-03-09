@@ -9,15 +9,21 @@ import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsume
 import org.telegram.telegrambots.longpolling.starter.SpringLongPollingBot;
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
+import org.telegram.telegrambots.meta.api.methods.polls.SendPoll;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.objects.Document;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.polls.input.InputPollOption;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 import java.io.File;
+import java.util.List;
 
 @Component
 @Slf4j
@@ -93,7 +99,18 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
                 }
 
                 String response = orchestrator.handleCallback(chatId, data);
-                sendMessage(chatId, response);
+                if (response != null) {
+                    sendMessage(chatId, response);
+                }
+            } else if (update.hasPollAnswer()) {
+                var pollAnswer = update.getPollAnswer();
+                String pollId = pollAnswer.getPollId();
+                long userId = pollAnswer.getUser().getId();
+                List<Integer> selectedOptions = pollAnswer.getOptionIds();
+
+                log.info("📊 Poll answer from user [{}] for poll [{}]: {}", userId, pollId, selectedOptions);
+
+                orchestrator.handlePollAnswer(userId, pollId, selectedOptions);
             }
         } catch (Exception e) {
             log.error("Unexpected error in consumer", e);
@@ -209,6 +226,85 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
             log.info("✅ Sent photo to chat {}: {}", chatId, filePath);
         } catch (TelegramApiException e) {
             log.error("Failed to send photo to chat {}: {}", chatId, filePath, e);
+        }
+    }
+
+    public void sendMessageWithKeyboard(long chatId, String text, List<List<InlineKeyboardButton>> rows) {
+        List<InlineKeyboardRow> keyboardRows = rows.stream()
+                .map(row -> {
+                    InlineKeyboardRow keyboardRow = new InlineKeyboardRow();
+                    keyboardRow.addAll(row);
+                    return keyboardRow;
+                })
+                .toList();
+
+        try {
+            InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
+                    .keyboard(keyboardRows)
+                    .build();
+
+            SendMessage message = SendMessage.builder()
+                    .chatId(chatId)
+                    .text(text)
+                    .replyMarkup(keyboard)
+                    .parseMode(ParseMode.MARKDOWN)
+                    .build();
+
+            telegramClient.execute(message);
+            log.info("✅ Sent message with keyboard to chat {}", chatId);
+        } catch (TelegramApiException e) {
+            log.error("Failed to send message with keyboard to chat {}", chatId, e);
+
+            // Fallback: try sending without markdown
+            try {
+                InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
+                        .keyboard(keyboardRows)
+                        .build();
+
+                SendMessage fallback = SendMessage.builder()
+                        .chatId(chatId)
+                        .text(text)
+                        .replyMarkup(keyboard)
+                        .build();
+
+                telegramClient.execute(fallback);
+                log.info("✅ Sent fallback message with keyboard to chat {}", chatId);
+            } catch (TelegramApiException ex) {
+                log.error("Failed to send fallback message with keyboard to chat {}", chatId, ex);
+            }
+        }
+    }
+
+    /**
+     * Send a native Telegram quiz poll
+     * @return poll ID for tracking answers
+     */
+    public String sendQuizPoll(long chatId, String question, List<String> options, int correctOptionIndex, String explanation) {
+        try {
+            List<InputPollOption> pollOptions = options.stream()
+                    .map(opt -> (InputPollOption) InputPollOption.builder().text(opt).build())
+                    .toList();
+
+            SendPoll.SendPollBuilder builder = SendPoll.builder()
+                    .chatId(chatId)
+                    .question(question)
+                    .options(pollOptions)
+                    .type("quiz")
+                    .correctOptionId(correctOptionIndex)
+                    .isAnonymous(false);
+
+            if (explanation != null && !explanation.isBlank()) {
+                builder.explanation(explanation);
+                builder.explanationParseMode(ParseMode.MARKDOWN);
+            }
+
+            var response = telegramClient.execute(builder.build());
+            String pollId = response.getPoll().getId();
+            log.info("✅ Sent quiz poll to chat {}, pollId: {}", chatId, pollId);
+            return pollId;
+        } catch (TelegramApiException e) {
+            log.error("Failed to send quiz poll to chat {}", chatId, e);
+            return null;
         }
     }
 
