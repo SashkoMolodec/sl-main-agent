@@ -6,6 +6,7 @@ import com.sashkolearn.mainagent.messaging.producer.AskQuestionTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.FindNotesTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.GenerateQuizTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.GetQuizTaskProducer;
+import com.sashkolearn.mainagent.messaging.producer.ReadTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.SearchQuizzesTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.SyncNotesTaskProducer;
 import com.sashkolearn.mainagent.messaging.producer.dto.AnalyzeAiTaskDto;
@@ -14,6 +15,7 @@ import com.sashkolearn.mainagent.messaging.producer.dto.AskQuestionTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.FindNotesTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.GenerateQuizTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.GetQuizTaskDto;
+import com.sashkolearn.mainagent.messaging.producer.dto.ReadTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.SearchQuizzesTaskDto;
 import com.sashkolearn.mainagent.messaging.producer.dto.SyncNotesTaskDto;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,7 @@ public class UserInteractionOrchestrator {
     private final AnalyzeNoteTaskProducer analyzeNoteTaskProducer;
     private final AnalyzeAiTaskProducer analyzeAiTaskProducer;
     private final FindNotesTaskProducer findNotesTaskProducer;
+    private final ReadTaskProducer readTaskProducer;
     private final SearchQuizzesTaskProducer searchQuizzesTaskProducer;
     private final GenerateQuizTaskProducer generateQuizTaskProducer;
     private final GetQuizTaskProducer getQuizTaskProducer;
@@ -65,6 +68,10 @@ public class UserInteractionOrchestrator {
 
         if (rawInput.startsWith("/find")) {
             return handleFindCommand(chatId, rawInput);
+        }
+
+        if (rawInput.startsWith("/read")) {
+            return handleReadCommand(chatId, rawInput);
         }
 
         return "Unknown command";
@@ -228,5 +235,31 @@ public class UserInteractionOrchestrator {
         findNotesTaskProducer.send(task);
 
         return "🔎 шукаю...";
+    }
+
+    private String handleReadCommand(Long chatId, String rawInput) {
+        String url = rawInput.length() > "/read".length()
+                ? rawInput.substring("/read".length()).trim()
+                : "";
+
+        if (url.isEmpty()) {
+            return "надішли URL або файл (.md/.txt)";
+        }
+
+        log.info("Starting /read command for chat {} with url: {}", chatId, url);
+
+        ReadTaskDto task = new ReadTaskDto(chatId, url, null, null);
+        readTaskProducer.send(task);
+
+        return "📖 читаю...";
+    }
+
+    public String handleReadWithFile(Long chatId, String fileContent, String fileName) {
+        log.info("Starting /read with file for chat {}: {}", chatId, fileName);
+
+        ReadTaskDto task = new ReadTaskDto(chatId, null, fileContent, fileName);
+        readTaskProducer.send(task);
+
+        return "📖 читаю...";
     }
 }

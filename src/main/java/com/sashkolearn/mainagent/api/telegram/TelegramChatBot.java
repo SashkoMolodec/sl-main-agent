@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsumer;
 import org.telegram.telegrambots.longpolling.starter.SpringLongPollingBot;
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
+import org.telegram.telegrambots.meta.api.methods.GetFile;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.polls.SendPoll;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -15,6 +16,11 @@ import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.objects.Document;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.Update;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import org.telegram.telegrambots.meta.api.objects.polls.input.InputPollOption;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -71,7 +77,12 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
                 long chatId = update.getMessage().getChatId();
 
                 if (update.getMessage().hasDocument()) {
-                    handleDocumentUpload(chatId, update.getMessage().getDocument());
+                    String caption = update.getMessage().getCaption();
+                    if (caption != null && caption.startsWith("/read")) {
+                        handleReadDocument(chatId, update.getMessage().getDocument());
+                    } else {
+                        handleDocumentUpload(chatId, update.getMessage().getDocument());
+                    }
                     return;
                 }
 
@@ -114,6 +125,38 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
             }
         } catch (Exception e) {
             log.error("Unexpected error in consumer", e);
+        }
+    }
+
+    private void handleReadDocument(long chatId, Document document) {
+        String fileName = document.getFileName();
+        if (fileName == null) {
+            sendMessage(chatId, "❌ Файл без імені");
+            return;
+        }
+        String lower = fileName.toLowerCase();
+        if (!lower.endsWith(".md") && !lower.endsWith(".txt")) {
+            sendMessage(chatId, "❌ Підтримуються лише .md і .txt файли");
+            return;
+        }
+
+        log.info("📄 /read document from [{}]: {}", chatId, fileName);
+
+        try {
+            GetFile getFileMethod = new GetFile(document.getFileId());
+            org.telegram.telegrambots.meta.api.objects.File tgFile = telegramClient.execute(getFileMethod);
+            String fileUrl = "https://api.telegram.org/file/bot" + botToken + "/" + tgFile.getFilePath();
+
+            HttpClient httpClient = HttpClient.newHttpClient();
+            HttpRequest request = HttpRequest.newBuilder().uri(URI.create(fileUrl)).GET().build();
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            String fileContent = response.body();
+
+            String reply = orchestrator.handleReadWithFile(chatId, fileContent, fileName);
+            sendMessage(chatId, reply);
+        } catch (Exception e) {
+            log.error("Failed to download /read document for chat {}", chatId, e);
+            sendMessage(chatId, "❌ Не вдалося завантажити файл: " + e.getMessage());
         }
     }
 
