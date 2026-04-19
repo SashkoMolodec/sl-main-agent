@@ -8,6 +8,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -54,17 +56,21 @@ public class QuizFlowService {
      * Start a quiz session for the user
      */
     public void startQuiz(Long chatId, UUID quizId, String topic, List<GetQuizResultDto.QuestionDto> questions) {
+        // Shuffle questions for variety on each attempt
+        List<GetQuizResultDto.QuestionDto> shuffled = new ArrayList<>(questions);
+        Collections.shuffle(shuffled);
+
         // Store questions in Redis
-        storeQuizQuestions(quizId, questions);
+        storeQuizQuestions(quizId, shuffled);
 
         // Initialize session
-        sessionService.saveQuizSession(chatId, quizId.toString(), questions.size(), 1, 0);
+        sessionService.saveQuizSession(chatId, quizId.toString(), shuffled.size(), 1, 0);
 
         telegramBot.sendMessage(chatId, String.format("🎯 *Квіз розпочато!*\n\nТема: _%s_\nПитань: *%d*",
-                topic, questions.size()));
+                topic, shuffled.size()));
 
         // Send first question as native poll
-        sendQuestionPoll(chatId, quizId, questions.get(0), 1, questions.size());
+        sendQuestionPoll(chatId, quizId, shuffled.get(0), 1, shuffled.size());
     }
 
     /**
