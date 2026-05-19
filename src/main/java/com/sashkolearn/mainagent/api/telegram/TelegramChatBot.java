@@ -187,30 +187,30 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
 
     private void sendSingleMessage(long chatId, String text) {
         try {
-            SendMessage message = SendMessage.builder()
-                    .chatId(chatId)
-                    .text(text)
-                    .parseMode(ParseMode.MARKDOWN)
-                    .build();
-
-            telegramClient.execute(message);
-            log.info("✅ Sent message to chat {}", chatId);
+            telegramClient.execute(SendMessage.builder()
+                    .chatId(chatId).text(text).parseMode(ParseMode.MARKDOWN).build());
         } catch (TelegramApiException e) {
-            log.error("Failed to send message to chat {}", chatId, e);
-
-            // Fallback: try sending without markdown
+            log.warn("Markdown parse failed for chat {}, retrying with escaped text: {}", chatId, e.getMessage());
             try {
-                SendMessage fallback = SendMessage.builder()
-                        .chatId(chatId)
-                        .text(text)
-                        .build();
-
-                telegramClient.execute(fallback);
-                log.info("✅ Sent fallback message to chat {}", chatId);
+                telegramClient.execute(SendMessage.builder()
+                        .chatId(chatId).text(escapeTelegramMarkdown(text)).parseMode(ParseMode.MARKDOWN).build());
             } catch (TelegramApiException ex) {
-                log.error("Failed to send fallback message to chat {}", chatId, ex);
+                log.error("Escaped markdown also failed for chat {}, sending plain text: {}", chatId, ex.getMessage());
+                try {
+                    telegramClient.execute(SendMessage.builder().chatId(chatId).text(text).build());
+                } catch (TelegramApiException exc) {
+                    log.error("Failed to send plain text message to chat {}", chatId, exc);
+                }
             }
         }
+    }
+
+    private String escapeTelegramMarkdown(String text) {
+        return text
+                .replace("_", "\\_")
+                .replace("*", "\\*")
+                .replace("`", "\\`")
+                .replace("[", "\\[");
     }
 
     private void sendLongMessage(long chatId, String text) {
@@ -281,39 +281,22 @@ public class TelegramChatBot implements SpringLongPollingBot, LongPollingSingleT
                 })
                 .toList();
 
+        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder().keyboard(keyboardRows).build();
         try {
-            InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
-                    .keyboard(keyboardRows)
-                    .build();
-
-            SendMessage message = SendMessage.builder()
-                    .chatId(chatId)
-                    .text(text)
-                    .replyMarkup(keyboard)
-                    .parseMode(ParseMode.MARKDOWN)
-                    .build();
-
-            telegramClient.execute(message);
-            log.info("✅ Sent message with keyboard to chat {}", chatId);
+            telegramClient.execute(SendMessage.builder()
+                    .chatId(chatId).text(text).replyMarkup(keyboard).parseMode(ParseMode.MARKDOWN).build());
         } catch (TelegramApiException e) {
-            log.error("Failed to send message with keyboard to chat {}", chatId, e);
-
-            // Fallback: try sending without markdown
+            log.warn("Markdown parse failed for keyboard message to chat {}, retrying escaped: {}", chatId, e.getMessage());
             try {
-                InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
-                        .keyboard(keyboardRows)
-                        .build();
-
-                SendMessage fallback = SendMessage.builder()
-                        .chatId(chatId)
-                        .text(text)
-                        .replyMarkup(keyboard)
-                        .build();
-
-                telegramClient.execute(fallback);
-                log.info("✅ Sent fallback message with keyboard to chat {}", chatId);
+                telegramClient.execute(SendMessage.builder()
+                        .chatId(chatId).text(escapeTelegramMarkdown(text)).replyMarkup(keyboard).parseMode(ParseMode.MARKDOWN).build());
             } catch (TelegramApiException ex) {
-                log.error("Failed to send fallback message with keyboard to chat {}", chatId, ex);
+                log.error("Escaped markdown also failed for chat {}, sending plain text: {}", chatId, ex.getMessage());
+                try {
+                    telegramClient.execute(SendMessage.builder().chatId(chatId).text(text).replyMarkup(keyboard).build());
+                } catch (TelegramApiException exc) {
+                    log.error("Failed to send keyboard message to chat {}", chatId, exc);
+                }
             }
         }
     }
