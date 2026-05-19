@@ -119,10 +119,9 @@ public class QuizFlowService {
 
             List<GetQuizResultDto.QuestionDto> questions = getQuizQuestions(quizId);
             if (questions != null) {
-                GetQuizResultDto.QuestionDto nextQuestion = questions.stream()
-                        .filter(q -> q.questionNumber() == nextQuestionNumber)
-                        .findFirst()
-                        .orElse(null);
+                GetQuizResultDto.QuestionDto nextQuestion = nextQuestionNumber <= questions.size()
+                        ? questions.get(nextQuestionNumber - 1)
+                        : null;
 
                 if (nextQuestion != null) {
                     // Small delay before next question
@@ -149,20 +148,22 @@ public class QuizFlowService {
             questionText = questionText.substring(0, 297) + "...";
         }
 
-        List<String> options = List.of(
+        String correctText = switch (question.correctOption().toUpperCase()) {
+            case "A" -> truncateOption(question.optionA());
+            case "B" -> truncateOption(question.optionB());
+            case "C" -> truncateOption(question.optionC());
+            case "D" -> truncateOption(question.optionD());
+            default  -> truncateOption(question.optionA());
+        };
+
+        List<String> options = new ArrayList<>(List.of(
                 truncateOption(question.optionA()),
                 truncateOption(question.optionB()),
                 truncateOption(question.optionC()),
                 truncateOption(question.optionD())
-        );
-
-        int correctIndex = switch (question.correctOption().toUpperCase()) {
-            case "A" -> 0;
-            case "B" -> 1;
-            case "C" -> 2;
-            case "D" -> 3;
-            default -> 0;
-        };
+        ));
+        Collections.shuffle(options);
+        int correctIndex = options.indexOf(correctText);
 
         // Don't pass explanation to poll - we'll send it as a separate message after answering
         String pollId = telegramBot.sendQuizPoll(
@@ -174,8 +175,8 @@ public class QuizFlowService {
         );
 
         if (pollId != null) {
-            // Store poll → question mapping (including explanation for later)
-            savePollMapping(pollId, new PollMapping(quizId.toString(), question.questionNumber(), correctIndex, question.explanation()));
+            // Store sequential currentNum (not DB questionNumber) for correct next-question lookup
+            savePollMapping(pollId, new PollMapping(quizId.toString(), currentNum, correctIndex, question.explanation()));
         }
     }
 
